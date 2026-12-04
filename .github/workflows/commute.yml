@@ -1,0 +1,50 @@
+name: Commute check
+
+on:
+  schedule:
+    # Times are UTC. These are 6:30 AM and 4:30 PM Toronto in winter (EST).
+    # In summer (EDT) they run an hour early; shift them by 1 hour in March.
+    - cron: "30 11 * * 1-5"
+    - cron: "30 21 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      route:
+        description: "to_work or going_home (blank = pick by time of day)"
+        required: false
+        default: ""
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install Whisper (CPU)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install openai-whisper
+
+      - name: Run checker
+        run: python run_checker.py ${{ inputs.route }}
+
+      - name: Show result on the run page
+        run: |
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          cat cache/result.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push notification (optional)
+        if: env.NTFY_TOPIC != ''
+        run: |
+          head -n 8 cache/result.txt | curl -s -H "Title: Commute check" \
+            --data-binary @- "https://ntfy.sh/$NTFY_TOPIC"
