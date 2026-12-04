@@ -79,12 +79,12 @@ def get_transcript():
 
 
 def main():
-    now = dt.datetime.now(TZ)
     route = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else (
-        "to_work" if now.hour < 12 else "going_home"
+        "to_work" if dt.datetime.now(TZ).hour < 12 else "going_home"
     )
     text, first_seen, is_new = get_transcript()
-    mins = int((now - dt.datetime.fromisoformat(first_seen)).total_seconds() // 60)
+    now = dt.datetime.now(TZ)
+    mins = max(0, int((now - dt.datetime.fromisoformat(first_seen)).total_seconds() // 60))
 
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
