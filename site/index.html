@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b6b46">
+<title>401 commute</title>
+<style>
+:root{--bg:#eceff1;--card:#fff;--fg:#16181a;--mu:#5d646b;--bd:#d5dade;--band:#e6f2ec;--g:#0b6b46;--am:#e8a317;--rd:#d9423f;--ok:#4c9a2a}
+@media(prefers-color-scheme:dark){:root{--bg:#121416;--card:#1b1e21;--fg:#eceef0;--mu:#9aa2a9;--bd:#32373c;--band:#16302a;--g:#3fae82}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:720px;margin:0 auto;padding:16px 16px 40px}
+header{background:var(--g);color:#fff;padding:14px 16px;border-radius:8px 8px 0 0}
+h1{font-size:20px;font-weight:600;margin:0}#status{font-size:14px;opacity:.9}
+.card{background:var(--card);border:1px solid var(--bd);border-top:0;padding:14px 16px}
+.card:last-child{border-radius:0 0 8px 8px}
+#warn{background:#fff3cd;color:#5c4400;padding:10px 16px;font-size:14px;border:1px solid #e6cf7a;border-top:0}
+.route{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--bd)}.route:first-child{border-top:0}
+.dot{flex:none;width:14px;height:14px;border-radius:50%;margin-top:5px}
+.route b{font-weight:600}.route small{display:block;color:var(--mu);font-size:14px}
+.q{margin:6px 0 0;padding-left:10px;border-left:3px solid var(--bd);color:var(--mu);font-size:14px}
+svg{width:100%;height:auto;display:block}svg text{fill:var(--fg);font:12px system-ui,sans-serif}
+.note{color:var(--mu);font-size:13px;margin:0}
+</style></head><body><main>
+<header><h1>401 commute</h1><div id="status">Loading…</div></header>
+<div id="warn" hidden></div>
+<div class="card" id="sum"></div>
+<div class="card"><svg id="map" role="img" aria-label="Highway 401 strip map"></svg></div>
+<div class="card"><p class="note" id="foot"></p></div>
+</main>
+<script>
+const $=i=>document.getElementById(i),RH=26,Y0=96,C={ex:260,rp:345,co:430,wb:580};
+let D=null;const y=i=>Y0+i*RH;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const col=k=>/closure|collision|stalled/.test(k)?'rd':'am';
+const bar=(x,w,a,b,c,t)=>`<rect x="${x}" y="${y(a)-9}" width="${w}" height="${(b-a)*RH+18}" rx="4" fill="var(--${c})"><title>${esc(t)}</title></rect>`;
+const span=i=>{const n=D.names;return i.a===i.b?n[i.a]:n[i.a]+' to '+n[i.b]};
+function hit(r,i){const lo=Math.min(r.enter,r.exit),hi=Math.max(r.enter,r.exit);return i.d===r.direction&&i.a<=hi&&i.b>=lo}
+function draw(){
+ const n=D.names.length,r0=D.routes.to_work,lo=Math.min(r0.enter,r0.exit),hi=Math.max(r0.enter,r0.exit),H=y(n-1)+90;
+ let s=`<rect x="0" y="${y(lo)-13}" width="680" height="${(hi-lo)*RH+26}" fill="var(--band)"/>`;
+ s+=`<text x="345" y="30" text-anchor="middle" font-weight="600">Eastbound</text><text x="580" y="30" text-anchor="middle" font-weight="600">Westbound</text>`;
+ s+=`<text x="260" y="56" text-anchor="middle">Express</text><text x="345" y="56" text-anchor="middle">Ramps</text><text x="430" y="56" text-anchor="middle">Collectors</text><text x="580" y="56" text-anchor="middle">All lanes</text>`;
+ D.names.forEach((nm,i)=>{const e=i===r0.enter||i===r0.exit,o=i<lo||i>hi;
+  s+=`<line x1="200" x2="620" y1="${y(i)}" y2="${y(i)}" stroke="var(--bd)" stroke-width=".5"/><text x="20" y="${y(i)}" dominant-baseline="central" opacity="${o?.5:1}"${e?' font-weight="600"':''}>${esc(nm)}${i===r0.enter?' (start)':i===r0.exit?' (exit)':''}</text>`});
+ for(const x of [C.ex,C.co,C.wb])s+=`<line x1="${x}" x2="${x}" y1="84" y2="${y(n-1)+12}" stroke="var(--bd)" stroke-width="4" stroke-linecap="round"/>`;
+ const bad={eastbound:0,westbound:0};
+ for(const i of D.incidents){bad[i.d]++;const c=col(i.kind),t=i.kind+' at '+span(i)+': '+i.quote;
+  if(i.d==='westbound')s+=bar(573,14,i.a,i.b,c,t);
+  else if(i.d==='eastbound'){if(i.ramp)s+=bar(340,10,i.a,i.b,c,t);else{const L=i.lane==='express'?['ex']:i.lane==='collectors'?['co']:['ex','co'];for(const k of L)s+=bar(C[k]-8,16,i.a,i.b,c,t)}}}
+ for(const d of D.clear)if(!bad[d]){const xs=d==='westbound'?[C.wb]:[C.ex,C.co];for(const x of xs)s+=bar(x-4,8,lo,hi,'ok','Report says moving fine')}
+ const ly=y(n-1)+40;
+ s+=`<rect x="20" y="${ly}" width="16" height="16" rx="4" fill="var(--am)"/><text x="42" y="${ly+8}" dominant-baseline="central">Slow or construction</text>`;
+ s+=`<rect x="200" y="${ly}" width="16" height="16" rx="4" fill="var(--rd)"/><text x="222" y="${ly+8}" dominant-baseline="central">Closed or crash</text>`;
+ s+=`<rect x="360" y="${ly}" width="16" height="16" rx="4" fill="var(--ok)"/><text x="382" y="${ly+8}" dominant-baseline="central">Moving fine</text>`;
+ s+=`<text x="20" y="${ly+36}">Schematic, not to scale. Shaded rows are your route.</text>`;
+ const m=$('map');m.setAttribute('viewBox',`0 0 680 ${ly+50}`);m.innerHTML=s}
+function sum(){
+ const lab={to_work:'To work (eastbound)',going_home:'Going home (westbound)'};let h='';
+ for(const k of Object.keys(D.routes)){const r=D.routes[k],on=D.incidents.filter(i=>hit(r,i));
+  const c=on.length?(on.some(i=>col(i.kind)==='rd')?'var(--rd)':'var(--am)'):'var(--ok)';
+  const t=on.length?on.length+' item'+(on.length>1?'s':'')+' on your route':D.clear.includes(r.direction)?'Report says moving fine':'Nothing reported';
+  h+=`<div class="route"><span class="dot" style="background:${c}"></span><div><b>${lab[k]||k}</b><small>${t}</small>`;
+  const seen=new Set();for(const i of on){if(seen.has(i.quote))continue;seen.add(i.quote);h+=`<p class="q">${esc(i.kind)}, ${esc(span(i))}${i.lane!=='unknown'?' ('+esc(i.lane)+')':''}: ${esc(i.quote)}</p>`}
+  h+='</div></div>'}
+ $('sum').innerHTML=h}
+function stat(){
+ if(!D)return;const a=Math.max(0,Math.round((Date.now()-Date.parse(D.checked_at))/60000));
+ $('status').textContent='Checked '+(a<1?'just now':a+' min ago')+(D.report_clock?' · report time '+D.report_clock:'');
+ const w=$('warn');if(a>25){w.hidden=false;w.textContent='This data is '+a+' minutes old. The scheduler may be running late, so don’t rely on it.'}else w.hidden=true}
+async function load(){
+ try{const r=await fetch('data.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;D=await r.json();
+  draw();sum();stat();$('foot').textContent=(D.overnight?'The report mentions tonight or overnight work, which may not apply later. ':'')+'Built from the latest 680 News traffic report. Refreshes every 2 minutes; the report itself updates about every 10.'}
+ catch(e){if(!D)$('status').textContent='Waiting for the first report. Run the workflow once.'}}
+load();setInterval(load,120000);setInterval(stat,30000);
+</script></body></html>
