@@ -2,7 +2,7 @@
 Run the full pipeline: download audio -> transcribe -> check route.
 
 Put this in the same folder as route_checker.py.
-Setup:   pip install openai-whisper      (also needs ffmpeg installed)
+Setup:   pip install faster-whisper
 Usage:   python run_checker.py                # picks route by time of day
          python run_checker.py to_work
          python run_checker.py going_home
@@ -54,10 +54,10 @@ def download():
 
 
 def transcribe(path):
-    import whisper  # imported here so the rest works without it installed
-    model = whisper.load_model("small")
-    result = model.transcribe(str(path), language="en", initial_prompt=WHISPER_HINT)
-    return result["text"].strip()
+    from faster_whisper import WhisperModel  # imported here so the rest works without it
+    model = WhisperModel("small", device="cpu", compute_type="int8")
+    segments, _ = model.transcribe(str(path), language="en", initial_prompt=WHISPER_HINT)
+    return " ".join(seg.text.strip() for seg in segments).strip()
 
 
 def get_transcript():
