@@ -2,9 +2,10 @@
 Commute traffic-report checker (prototype).
 
 Pipeline:  transcript text -> incidents -> match against your 401 route.
-Step 1 (audio -> transcript) is separate: run Whisper on the report audio
-and pass the text in. Step 2 here is a regex extractor you can swap for an
-LLM call (see LLM_PROMPT) once you see real transcripts.
+Step 1 (audio -> transcript) is done by run_checker.py using Whisper.
+Step 2 here is a rule-based extractor that keeps context between sentences
+(radio reports say "eastbound 401" once, then talk about Leslie, Warden...).
+You can later swap extract() for an LLM call (see LLM_PROMPT).
 
 IMPORTANT: the interchange order below is written from memory and MUST be
 verified against a map (or OpenStreetMap) before you trust it. Matching
@@ -52,6 +53,7 @@ ROUTES = {
 }
 
 NAMES = [n for n, _ in HWY_401]
+LAST = len(HWY_401) - 1
 
 def resolve(text):
     """Map free text like 'Leslie' or 'the Don Valley Parkway' to an index."""
@@ -70,34 +72,98 @@ class Incident:
     start: int      # index, west-most end of affected stretch
     end: int        # index, east-most end
     kind: str
+    lane: str       # collectors / express / unknown
     quote: str
 
-KINDS = ["collision", "stalled", "construction", "closure", "lane", "debris",
-         "slow", "delay", "congestion", "disabled"]
+# Checked in order; first hit wins.
+KINDS = [
+    ("closure",      r"closed|shut|closure"),
+    ("collision",    r"collision|crash|accident"),
+    ("stalled",      r"stall|disabled|broken down"),
+    ("construction", r"construction|maintenance|road ?work"),
+    ("lane drop",    r"single lane|one lane|down to \w+ lane|lanes? blocked"),
+    ("slow",         r"slow|delay|busy|volume|backed up|heavy"),
+]
+OTHER_ROADS = {
+    "gardiner": r"gardiner", "400": r"\b400\b", "427": r"\b427\b",
+    "qew": r"\bqew\b", "407": r"\b407\b", "410": r"\b410\b",
+    "dvp": r"\bdvp\b|don valley parkway", "404": r"\b404\b",
+}
+CLEAR = r"moving (just |pretty )?(fine|well)|no delays|not seeing any delays|looks good|no problems"
+
+def find_locations(s):
+    """Interchanges mentioned in a sentence, in order of appearance."""
+    hits = []
+    for i, (_, aliases) in enumerate(HWY_401):
+        for a in aliases:
+            for m in re.finditer(r"\b" + re.escape(a) + r"\b", s):
+                hits.append((m.start(), m.end(), i))
+    hits.sort(key=lambda h: (h[0], -(h[1] - h[0])))
+    out, last_end = [], -1
+    for st, en, i in hits:
+        if st >= last_end:          # drop overlapping shorter matches
+            out.append(i)
+            last_end = en
+    return out
 
 def extract(transcript):
-    """Regex stand-in for the LLM. Splits into sentences, looks for 401."""
-    out = []
+    """
+    Returns (incidents, clear_directions).
+    Keeps context between sentences: 'Collectors moving slowly through Leslie'
+    has no road or direction, so it inherits them from earlier sentences.
+    """
+    incidents, clear = [], set()
+    road, direction, lane = None, None, "unknown"
     for sent in re.split(r"(?<=[.!?])\s+", transcript):
         s = sent.lower()
-        if "401" not in s:
-            continue
-        d = "eastbound" if "eastbound" in s else "westbound" if "westbound" in s else None
-        if not d:
-            continue
-        m = re.search(r"between (.+?) and (.+?)(?:[,.]|$| with| due| because)", s)
-        a = b = None
-        if m:
-            a, b = resolve(m.group(1)), resolve(m.group(2))
+
+        # --- update context ---
+        if "401" in s:
+            road = "401"
         else:
-            m = re.search(r"\b(?:at|near|approaching|past) (?:the )?(.+?)(?:[,.]|$| with| due| because)", s)
-            if m:
-                a = b = resolve(m.group(1))
-        if a is None or b is None:
+            for name, pat in OTHER_ROADS.items():
+                if re.search(pat, s):
+                    road = name
+                    break
+        m = re.search(r"\b(east|west|north|south)bound\b", s)
+        if m:
+            direction = m.group(1) + "bound"
+        if "collector" in s and "express" not in s:
+            lane = "collectors"
+        elif "express" in s and "collector" not in s:
+            lane = "express"
+        elif "collector" in s and "express" in s:
+            lane = "express/collectors"
+
+        if road != "401" or direction is None:
             continue
-        kind = next((k for k in KINDS if k in s), "incident")
-        out.append(Incident(d, min(a, b), max(a, b), kind, sent.strip()))
-    return out
+
+        # --- all-clear statements ---
+        if re.search(CLEAR, s):
+            clear.add(direction)
+            continue
+
+        kind = next((k for k, pat in KINDS if re.search(pat, s)), None)
+        locs = find_locations(s)
+        if kind is None or not locs:
+            continue
+
+        # --- work out the affected stretch ---
+        if len(locs) >= 2:
+            a, b = min(locs), max(locs)
+        else:
+            a = b = locs[0]
+            if re.search(r"east of", s):
+                b = min(a + 1, LAST)
+            elif re.search(r"west of", s):
+                a = max(a - 1, 0)
+            elif re.search(r"beyond|past", s):
+                if direction == "westbound":
+                    a = max(a - 1, 0)
+                else:
+                    b = min(a + 1, LAST)
+        incidents.append(Incident(direction, a, b, kind, lane, sent.strip()))
+    return incidents, clear
 
 def check(route_key, incidents, margin=1):
     r = ROUTES[route_key]
@@ -113,27 +179,36 @@ def check(route_key, incidents, margin=1):
             near.append(inc)
     return on, near
 
+def _span(i):
+    a, b = NAMES[i.start], NAMES[i.end]
+    return a if a == b else f"{a} to {b}"
+
 def report(route_key, transcript):
-    on, near = check(route_key, extract(transcript))
+    incidents, clear = extract(transcript)
+    on, near = check(route_key, incidents)
     r = ROUTES[route_key]
     print(f"== {route_key}: 401 {r['direction']} {r['enter']} -> {r['exit']} ==")
-    if not on and not near:
-        print("Nothing mentioned for your route.")
     for i in on:
-        print(f"ON YOUR ROUTE: {i.kind} {NAMES[i.start]} to {NAMES[i.end]}\n   \"{i.quote}\"")
+        print(f"ON YOUR ROUTE: {i.kind} at {_span(i)} ({i.lane})\n   \"{i.quote}\"")
     for i in near:
-        print(f"Just outside: {i.kind} {NAMES[i.start]} to {NAMES[i.end]}\n   \"{i.quote}\"")
+        print(f"Just outside: {i.kind} at {_span(i)} ({i.lane})\n   \"{i.quote}\"")
+    if not on and not near:
+        if r["direction"] in clear:
+            print(f"Report says 401 {r['direction']} is moving fine. Nothing for your route.")
+        else:
+            print(f"Nothing mentioned for 401 {r['direction']}.")
 
 LLM_PROMPT = """From this Toronto traffic report transcript, return JSON only: a list of
 incidents on Highway 401 with fields: direction (eastbound/westbound), lane_type
 (collectors/express/both/unknown), from, to (cross streets; same value if a single
 point), type, lanes_blocked, quote (verbatim sentence). Ignore other roads.
+Carry direction and lane type forward across sentences until the report changes road.
 Transcript:
 """
 
 if __name__ == "__main__":
-    sample = ("Eastbound 401 has a collision between Yonge and Leslie, "
-              "blocking two lanes. Westbound 401 is slow at Morningside. "
-              "The Gardiner is clear.")
+    import sys
+    text = open(sys.argv[1]).read() if len(sys.argv) > 1 else ""
     for k in ROUTES:
-        report(k, sample)
+        report(k, text)
+        print()
