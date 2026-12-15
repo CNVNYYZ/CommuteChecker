@@ -1,0 +1,26 @@
+name: Build map data
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build geo.json from OpenStreetMap
+        run: mkdir -p site && python build_geo.py
+      - name: Save geo.json to the repo
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add site/geo.json
+          git commit -m "Update map data" || echo "No changes"
+          git push
