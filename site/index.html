@@ -2,13 +2,13 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0b6b46">
-<title>401 commute</title>
+<title>GTA traffic: my commute</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
 :root{--bg:#eceff1;--card:#fff;--fg:#16181a;--mu:#5d646b;--bd:#d5dade;--g:#0b6b46;--am:#e8a317;--rd:#d9423f;--ok:#4c9a2a}
 @media(prefers-color-scheme:dark){:root{--bg:#121416;--card:#1b1e21;--fg:#eceef0;--mu:#9aa2a9;--bd:#32373c;--g:#3fae82}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:760px;margin:0 auto;padding:16px 16px 40px}
+main{max-width:860px;margin:0 auto;padding:16px 16px 40px}
 header{background:var(--g);color:#fff;padding:14px 16px;border-radius:8px 8px 0 0}
 h1{font-size:20px;font-weight:600;margin:0}#status{font-size:14px;opacity:.9}
 .card{background:var(--card);border:1px solid var(--bd);border-top:0;padding:14px 16px}
@@ -18,65 +18,69 @@ h1{font-size:20px;font-weight:600;margin:0}#status{font-size:14px;opacity:.9}
 .dot{flex:none;width:14px;height:14px;border-radius:50%;margin-top:5px}
 .route b{font-weight:600}.route small{display:block;color:var(--mu);font-size:14px}
 .q{margin:6px 0 0;padding-left:10px;border-left:3px solid var(--bd);color:var(--mu);font-size:14px}
-#map{height:min(70vh,520px);border-top:1px solid var(--bd);background:var(--bd)}
+#map{height:min(72vh,560px);border-top:1px solid var(--bd);background:var(--bd)}
 .mapwrap{padding:0;border-top:0}
 .hl{font:700 12px system-ui;color:#fff;background:#44505b;border-radius:3px;padding:0 5px;white-space:nowrap}
 .sl{font:11px system-ui;color:#111;background:rgba(255,255,255,.85);border-radius:3px;padding:0 3px;white-space:nowrap;display:none}
 .z12 .sl{display:inline}
-.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mu);padding:10px 16px}
+.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mu);padding:10px 16px;align-items:center}
 .key i{display:inline-block;width:14px;height:6px;border-radius:3px;margin-right:6px;vertical-align:middle}
 .note{color:var(--mu);font-size:13px;margin:0}
+details summary{cursor:pointer;font-weight:600}
 button{font:inherit;font-size:14px;padding:4px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--fg)}
 </style></head><body><main>
-<header><h1>401 commute</h1><div id="status">Loading…</div></header>
+<header><h1>GTA traffic: my commute</h1><div id="status">Loading…</div></header>
 <div id="warn" hidden></div>
 <div class="card" id="sum"></div>
 <div class="card mapwrap"><div id="map"></div>
-<div class="key"><span><i style="background:var(--am)"></i>Slow or construction</span><span><i style="background:var(--rd)"></i>Closed or crash (rings: transfer ramps)</span><span><i style="background:var(--ok)"></i>Moving fine</span><button id="rst">Zoom to my route</button></div></div>
+<div class="key"><span><i style="background:#2f6fba"></i>Cross streets</span><span><i style="background:var(--am)"></i>Slow or construction</span><span><i style="background:var(--rd)"></i>Closed or crash (rings: transfer ramps)</span><span><i style="background:var(--ok)"></i>Moving fine</span><button id="r1">My route</button><button id="r2">Whole area</button></div></div>
+<div class="card" id="else"></div>
 <div class="card"><p class="note" id="foot"></p></div>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
-const $=i=>document.getElementById(i),OFF=.0009,esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const FIX={'Dvp/404':'DVP / 404','Mccowan':'McCowan'},nm=i=>FIX[D.names[i]]||D.names[i];
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const col=k=>/closure|collision|stalled/.test(k)?'rd':'am',CV={rd:'#d9423f',am:'#e8a317',ok:'#4c9a2a'};
-let D=null,G=null,map,tiles,layer,fitted=false,bandPts=[];
+let D=null,G=null,map,tiles,base,live,streets,fitted=false;
 const dark=matchMedia('(prefers-color-scheme: dark)');
-const span=i=>i.a===i.b?nm(i.a):nm(i.a)+' to '+nm(i.b);
-function hit(r,i){const lo=Math.min(r.enter,r.exit),hi=Math.max(r.enter,r.exit);return i.d===r.direction&&i.a<=hi&&i.b>=lo}
-function P(i){const s=G.stops;if(s[i])return s[i];for(let k=1;k<s.length;k++){if(i-k>=0&&s[i-k])return s[i-k];if(s[i+k])return s[i+k]}}
-function seg(a,b,off){const pa=P(a),pb=P(b),lo=Math.min(pa[1],pb[1]),hi=Math.max(pa[1],pb[1]);
- const m=G.line.filter(p=>p[1]>lo&&p[1]<hi);return [pa,...m,pb].sort((x,y)=>x[1]-y[1]).map(p=>[p[0]+off,p[1]])}
+const where=i=>i.frm===i.to?i.frm:i.frm+' to '+i.to;
+const line=i=>`<p class="q"><b>${esc(i.hl)} ${esc(i.d)}</b>, ${esc(i.kind)}, ${esc(where(i))}${i.lane&&i.lane!=='unknown'?' ('+esc(i.lane)+')':''}: ${esc(i.quote)}</p>`;
 function tileLayer(){if(tiles)map.removeLayer(tiles);
  tiles=L.tileLayer('https://{s}.basemaps.cartocdn.com/'+(dark.matches?'dark_all':'light_all')+'/{z}/{x}/{y}{r}.png',{maxZoom:17,subdomains:'abcd',attribution:'© OpenStreetMap contributors © CARTO'}).addTo(map);tiles.bringToBack()}
-function initMap(){map=L.map('map',{preferCanvas:true,zoomSnap:.5}).setView([43.75,-79.2],10.5);tileLayer();dark.onchange=tileLayer;
- layer=L.layerGroup().addTo(map);
- const z=()=>$('map').classList.toggle('z12',map.getZoom()>=12);map.on('zoomend',z);z();
- $('rst').onclick=()=>bandPts.length&&map.fitBounds(bandPts,{padding:[20,20]})}
+function fitRoute(){const r=D&&D.routes.to_work;if(r&&r.path.length)map.fitBounds(r.path,{padding:[20,20]})}
+function initMap(){map=L.map('map',{preferCanvas:true,zoomSnap:.5}).setView([43.85,-79.35],9);tileLayer();dark.onchange=tileLayer;
+ base=L.layerGroup().addTo(map);live=L.layerGroup().addTo(map);streets=L.layerGroup();
+ const z=()=>{const n=map.getZoom();$('map').classList.toggle('z12',n>=12);if(n>=11)map.addLayer(streets);else map.removeLayer(streets)};map.on('zoomend',z);
+ for(const m of G.motorways)L.polyline(m.p,{color:m.c==='401'?'#0b6b46':m.c==='other'?'#98a2ab':'#5f6b76',weight:m.c==='401'?4:3,opacity:.85,interactive:false}).addTo(base);
+ for(const l of G.labels)L.marker(l.at,{icon:L.divIcon({className:'',html:'<span class="hl">'+esc(l.t)+'</span>'}),interactive:false}).addTo(base);
+ for(const s of (G.streets||[]))L.polyline(s.p,{color:'#2f6fba',weight:3,opacity:.85}).bindTooltip(s.n,{sticky:true}).addTo(streets);
+ for(const h of Object.values(G.hwys))for(const s of h.stops)L.marker(s.p,{icon:L.divIcon({className:'',html:'<span class="sl">'+esc(s.n)+'</span>',iconAnchor:[-4,-4]}),interactive:false}).addTo(base);
+ $('r1').onclick=fitRoute;$('r2').onclick=()=>map.setView([43.85,-79.35],9);z()}
 function draw(){
- layer.clearLayers();const r0=D.routes.to_work,lo=Math.min(r0.enter,r0.exit),hi=Math.max(r0.enter,r0.exit);
- for(const m of G.motorways)L.polyline(m.p,{color:m.c==='401'?'#0b6b46':m.c==='other'?'#98a2ab':'#5f6b76',weight:m.c==='401'?4:3,opacity:.85,interactive:false}).addTo(layer);
- for(const l of G.labels)L.marker(l.at,{icon:L.divIcon({className:'',html:'<span class="hl">'+esc(l.t)+'</span>'}),interactive:false}).addTo(layer);
- bandPts=seg(lo,hi,0);L.polyline(bandPts,{color:'#2f80ed',weight:24,opacity:.18,interactive:false}).addTo(layer);
- D.names.forEach((n,i)=>{if(G.stops[i])L.marker(G.stops[i],{icon:L.divIcon({className:'',html:'<span class="sl">'+esc(nm(i))+'</span>',iconAnchor:[-4,-4]}),interactive:false}).addTo(layer)});
- const bad={};
- for(const i of D.incidents){bad[i.d]=1;const c=CV[col(i.kind)],off=i.d==='westbound'?OFF:i.d==='eastbound'?-OFF:0;
-  const tip=`<b>${esc(i.kind)}</b> at ${esc(span(i))}${i.lane!=='unknown'?' ('+esc(i.lane)+')':''}<br>${esc(i.quote)}`;
-  let o;if(i.ramp)o=L.circleMarker(P(i.a),{radius:8,color:c,weight:4,fillOpacity:.15});
-  else if(i.a===i.b){const p=P(i.a);o=L.circleMarker([p[0]+off,p[1]],{radius:7,color:c,fillColor:c,fillOpacity:.9,weight:2})}
-  else o=L.polyline(seg(i.a,i.b,off),{color:c,weight:7,opacity:.95,lineCap:'round'});
-  o.bindPopup(tip).addTo(layer)}
- for(const d of D.clear)if(!bad[d])L.polyline(seg(lo,hi,d==='westbound'?OFF:-OFF),{color:CV.ok,weight:6,opacity:.9,interactive:false}).addTo(layer);
- if(!fitted&&bandPts.length){map.fitBounds(bandPts,{padding:[20,20]});fitted=true}}
-function sum(){
- const lab={to_work:'To work (eastbound)',going_home:'Going home (westbound)'};let h='';
- for(const k of Object.keys(D.routes)){const r=D.routes[k],on=D.incidents.filter(i=>hit(r,i));
-  const c=on.length?(on.some(i=>col(i.kind)==='rd')?'var(--rd)':'var(--am)'):'var(--ok)';
-  const t=on.length?on.length+' item'+(on.length>1?'s':'')+' on your route':D.clear.includes(r.direction)?'Report says moving fine':'Nothing reported';
-  h+=`<div class="route"><span class="dot" style="background:${c}"></span><div><b>${lab[k]||k}</b><small>${t}</small>`;
-  const seen=new Set();for(const i of on){if(seen.has(i.quote))continue;seen.add(i.quote);h+=`<p class="q">${esc(i.kind)}, ${esc(span(i))}${i.lane!=='unknown'?' ('+esc(i.lane)+')':''}: ${esc(i.quote)}</p>`}
+ live.clearLayers();
+ for(const r of Object.values(D.routes))if(r.path.length)L.polyline(r.path,{color:'#2f80ed',weight:24,opacity:.18,interactive:false}).addTo(live);
+ for(const r of Object.values(D.routes))if(r.clear&&r.clearpath.length)L.polyline(r.clearpath,{color:CV.ok,weight:6,opacity:.9,interactive:false}).addTo(live);
+ for(const i of D.incidents){const c=CV[col(i.kind)],tip=`<b>${esc(i.hl)} ${esc(i.d)}: ${esc(i.kind)}</b><br>${esc(where(i))}${i.lane!=='unknown'?' ('+esc(i.lane)+')':''}<br>${esc(i.quote)}`;
+  let o;if(i.ramp)o=L.circleMarker(i.at,{radius:8,color:c,weight:4,fillOpacity:.15});
+  else if(i.path&&i.path.length>1)o=L.polyline(i.path,{color:c,weight:7,opacity:.95,lineCap:'round'});
+  else if(i.at)o=L.circleMarker(i.at,{radius:7,color:c,fillColor:c,fillOpacity:.9,weight:2});
+  if(o)o.bindPopup(tip).addTo(live)}
+ if(!fitted){fitRoute();fitted=true}}
+function sum(){let h='';
+ for(const r of Object.values(D.routes)){
+  if(r.problem){h+=`<div class="route"><span class="dot" style="background:var(--mu)"></span><div><b>${esc(r.label)}</b><small>Cannot check: ${esc(r.problem)}</small></div></div>`;continue}
+  const on=r.items.map(j=>D.incidents[j]),c=on.length?(on.some(i=>col(i.kind)==='rd')?'var(--rd)':'var(--am)'):'var(--ok)';
+  const t=on.length?on.length+' item'+(on.length>1?'s':'')+' on your route':r.clear?'Report says moving fine':'Nothing reported';
+  h+=`<div class="route"><span class="dot" style="background:${c}"></span><div><b>${esc(r.label)} (${esc(r.hwy)} ${esc(r.dir)})</b><small>${t}</small>`;
+  const seen=new Set();for(const i of on){if(seen.has(i.quote+i.frm))continue;seen.add(i.quote+i.frm);h+=line(i)}
   h+='</div></div>'}
- $('sum').innerHTML=h}
+ $('sum').innerHTML=h;
+ const off=D.incidents.filter(i=>!(i.on&&i.on.length)),by={};for(const i of off)(by[i.hl+' '+i.d]=by[i.hl+' '+i.d]||[]).push(i);
+ let e=`<details open><summary>Elsewhere in the report (${off.length})</summary>`;
+ for(const k of Object.keys(by)){e+=`<p class="note" style="margin-top:8px"><b>${esc(k)}</b></p>`;for(const i of by[k])e+=`<p class="q">${esc(i.kind)}, ${esc(where(i))}${i.lane!=='unknown'?' ('+esc(i.lane)+')':''}: ${esc(i.quote)}</p>`}
+ if(!off.length)e+='<p class="note">Nothing else placed on the map.</p>';
+ if(D.unplaced&&D.unplaced.length){e+='<p class="note" style="margin-top:10px"><b>Mentioned, but with no place to show on the map</b></p>';for(const u of D.unplaced)e+=`<p class="q">${esc(u.hl)} ${esc(u.d)}: ${esc(u.quote)}</p>`}
+ $('else').innerHTML=e+'</details>'}
 function stat(){
  if(!D)return;const a=Math.max(0,Math.round((Date.now()-Date.parse(D.checked_at))/60000));
  $('status').textContent='Checked '+(a<1?'just now':a+' min ago')+(D.report_clock?' · report time '+D.report_clock:'');
@@ -86,7 +90,7 @@ async function load(){
  try{if(!G){try{G=await get('geo.json')}catch(e){$('map').innerHTML='<p style="padding:16px">Map data not built yet. In GitHub, run the “Build map data” workflow once.</p>'}}
   D=await get('data.json');sum();stat();
   if(G){if(!map)initMap();draw()}
-  $('foot').textContent=(D.overnight?'The report mentions tonight or overnight work, which may not apply later. ':'')+'Built from the latest 680 News traffic report. Eastbound items sit on the south side of the 401, westbound on the north side. The page refreshes every 2 minutes; the report updates about every 10.'}
+  $('foot').textContent=(D.overnight?'The report mentions tonight or overnight work, which may not apply later. ':'')+'Built from the latest 680 News traffic report. Eastbound items sit on the south side of a highway and westbound on the north; northbound on the east and southbound on the west. Refreshes every 2 minutes; the report updates about every 10.'}
  catch(e){if(!D)$('status').textContent='Waiting for the first report. Run the workflow once.'}}
 load();setInterval(load,120000);setInterval(stat,30000);
 </script></body></html>
