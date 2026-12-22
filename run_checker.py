@@ -80,43 +80,22 @@ def get_transcript():
     return text, now, True
 
 
-def write_site(text, checked_at):
-    """Write site/data.json for the web page."""
-    incidents, clear = rc.extract(text)
-    m = re.search(r"news time,?\s*(\d{1,2})[.:]?(\d{2})", text.lower())
-    data = {
-        "checked_at": checked_at,
-        "report_clock": f"{m.group(1)}:{m.group(2)}" if m else "",
-        "overnight": bool(re.search(r"overnight|tonight|this evening", text.lower())),
-        "names": [n.title() for n in rc.NAMES],
-        "routes": {k: {"direction": v["direction"], "enter": rc.resolve(v["enter"]),
-                       "exit": rc.resolve(v["exit"])} for k, v in rc.ROUTES.items()},
-        "clear": sorted(clear),
-        "incidents": [{"d": i.direction, "a": i.start, "b": i.end, "kind": i.kind,
-                       "lane": i.lane, "quote": i.quote,
-                       "ramp": bool(re.search(r"transfers?|ramps?", i.quote.lower()))}
-                      for i in incidents],
-    }
-    SITE.mkdir(exist_ok=True)
-    (SITE / "data.json").write_text(json.dumps(data))
-
-
 def main():
-    route = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] else (
-        "to_work" if dt.datetime.now(TZ).hour < 12 else "going_home"
-    )
+    try:
+        net = rc.load_net()
+    except Exception:
+        sys.exit("site/geo.json is missing. Run the 'Build map data' workflow first.")
     text, first_seen, is_new = get_transcript()
     now = dt.datetime.now(TZ)
-    mins = max(0, int((now - dt.datetime.fromisoformat(first_seen)).total_seconds() // 60))
-
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        rc.report(route, text)
-    verdict = buf.getvalue()
-
-    out = f"{verdict}\nReport first seen {mins} min ago.\n\nTranscript:\n{text}\n"
+    data = rc.analyze(text, net)
+    m = re.search(r"news time,?\s*(\d{1,2})[.:]?(\d{2})", text.lower())
+    data.update({"checked_at": now.isoformat(timespec="seconds"),
+                 "report_clock": f"{m.group(1)}:{m.group(2)}" if m else "",
+                 "overnight": bool(re.search(r"overnight|tonight|this evening", text.lower()))})
+    SITE.mkdir(exist_ok=True)
+    (SITE / "data.json").write_text(json.dumps(data))
+    out = rc.summary(data) + "\nTranscript:\n" + text + "\n"
     RESULT.write_text(out)
-    write_site(text, dt.datetime.now(TZ).isoformat(timespec="seconds"))
     print(out)
 
 
