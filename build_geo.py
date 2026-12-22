@@ -7,17 +7,18 @@ route_checker.py against the real map.
 import json, re, statistics, sys, time, urllib.parse, urllib.request
 import route_checker as rc
 
-BBOX = "43.58,-79.70,43.92,-78.90"          # south,west,north,east
+BBOX = "43.58,-79.70,43.92,-78.75"          # south,west,north,east
 MIRRORS = ["https://overpass-api.de/api/interpreter",
            "https://overpass.kumi.systems/api/interpreter"]
 # Cross street for each interchange, same order as route_checker.HWY_401.
 # "DVP" is special: the DVP/404 itself.
-STREETS = ["Yonge Street", "Bayview Avenue", "Leslie Street", "DVP", "Don Mills Road",
-           "Victoria Park Avenue", "Pharmacy Avenue", "Warden Avenue", "Birchmount Road",
+STREETS = ["Yonge Street", "Bayview Avenue", "Leslie Street", "Don Mills Road", "DVP",
+           "Victoria Park Avenue", "Pharmacy( Avenue| Road| Ave)?", "Warden Avenue", "Birchmount Road",
            "Kennedy Road", "McCowan Road", "Markham Road", "Neilson Road", "Morningside Avenue",
-           "Meadowvale Road", "Port Union Road", "Whites Road", "Brock Road", "Liverpool Road",
-           "Harwood Avenue", "Westney Road", "Salem Road", "Church Street", "Thickson Road",
-           "Brock Street", "Garden Street", "Anderson Street"]
+           "Meadowvale Road", "Port Union Road", "Whites Road", "Liverpool Road", "Brock Road",
+           "Church Street", "Westney Road", "Harwood Avenue", "Salem Road", "Brock Street",
+           "Thickson Road", "Garden( Street| St)?", "Anderson( Street| St)?"]
+# (Entries are patterns; the order must match HWY_401 in route_checker.py.)
 
 def overpass(q):
     for _ in range(3):
@@ -69,7 +70,7 @@ def build(mot, roads):
     for c, w in ways:
         if c == "401" and w["tags"].get("ref", "").split(";") == ["401"]:
             for x, y in pts(w):
-                if -79.45 < x < -78.90: bins.setdefault(round(x / 0.0015), []).append(y)
+                if -79.45 < x < -78.75: bins.setdefault(round(x / 0.0015), []).append(y)
     line = sorted((k * 0.0015, statistics.median(v)) for k, v in bins.items() if len(v) >= 2)
     if len(line) < 20: sys.exit("Could not find the 401 in the map data.")
     cand = {}
@@ -81,7 +82,7 @@ def build(mot, roads):
         if st == "DVP":
             lists = [pts(w) for c, w in ways if c == "DVP / 404"]
         else:
-            lists = [p for n, v in cand.items() if re.match(r"^%s( North| South| N| S)?$" % re.escape(st), n) for p in v]
+            lists = [p for n, v in cand.items() if re.match(r"^(%s)( North| South| N| S)?$" % st, n) for p in v]
         found = None
         for p in lists:
             for a, b in zip(p, p[1:]):
@@ -113,12 +114,12 @@ def build(mot, roads):
 
 if __name__ == "__main__":
     mot = overpass(f'[out:json][timeout:120];way["highway"="motorway"]({BBOX});out geom;')
-    names = "|".join(re.escape(s) for s in STREETS if s != "DVP")
+    names = "|".join(s for s in STREETS if s != "DVP")
     roads = overpass(f'[out:json][timeout:120];way["highway"~"^(motorway|trunk|primary|secondary|tertiary)$"]["name"~"^({names})"]({BBOX});out geom;')
     geo, order = build(mot, roads)
     rc_names = [n for n, _ in rc.HWY_401]
-    print("Interchanges NOT found in the map data (guessed or left off):", [STREETS[i] for i in geo["approx"]] or "none")
+    print("Interchanges NOT found in the map data (guessed or left off):", [re.sub(r"\(.*", "", STREETS[i]).strip() for i in geo["approx"]] or "none")
     print("ORDER CHECK:", "matches route_checker.py" if geo["order_ok"] else
-          "DIFFERENT. West-to-east order on the map: " + ", ".join(STREETS[i] for i in order))
+          "DIFFERENT. West-to-east order on the map: " + ", ".join(re.sub(r"\(.*", "", STREETS[i]).strip() for i in order))
     json.dump(geo, open("site/geo.json", "w"), separators=(",", ":"))
     print("wrote site/geo.json", len(json.dumps(geo)) // 1024, "KB")

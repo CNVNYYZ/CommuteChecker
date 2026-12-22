@@ -7,8 +7,8 @@ Step 2 here is a rule-based extractor that keeps context between sentences
 (radio reports say "eastbound 401" once, then talk about Leslie, Warden...).
 You can later swap extract() for an LLM call (see LLM_PROMPT).
 
-IMPORTANT: the interchange order below is written from memory and MUST be
-verified against a map (or OpenStreetMap) before you trust it. Matching
+NOTE: the interchange order below comes from OpenStreetMap data (build_geo.py
+checks it). Pharmacy, Garden and Anderson could not be located yet. Matching
 works purely off this ordering, so a wrong order gives wrong answers.
 """
 import re
@@ -20,28 +20,28 @@ HWY_401 = [
     ("yonge",        ["yonge", "yonge street"]),
     ("bayview",      ["bayview"]),
     ("leslie",       ["leslie"]),
-    ("dvp/404",      ["dvp", "don valley parkway", "404", "highway 404"]),
     ("don mills",    ["don mills"]),
+    ("dvp/404",      ["dvp", "don valley parkway", "404", "highway 404"]),
     ("victoria park",["victoria park"]),
     ("pharmacy",     ["pharmacy"]),
     ("warden",       ["warden"]),
     ("birchmount",   ["birchmount"]),
     ("kennedy",      ["kennedy"]),
-    ("mccowan",      ["mccowan"]),
+    ("mccowan",      ["mccowan", "mccown", "mccowen"]),
     ("markham rd",   ["markham road", "markham rd"]),
-    ("neilson",      ["neilson"]),
+    ("neilson",      ["neilson", "nielsen", "nielson"]),
     ("morningside",  ["morningside"]),
     ("meadowvale",   ["meadowvale"]),
     ("port union",   ["port union"]),
     ("whites",       ["whites", "whites road"]),
-    ("brock (pick.)",["brock road", "brock rd"]),
     ("liverpool",    ["liverpool"]),
-    ("harwood",      ["harwood"]),
-    ("westney",      ["westney"]),
-    ("salem",        ["salem"]),
+    ("brock (pick.)",["brock road", "brock rd"]),
     ("church",       ["church street", "church st"]),
-    ("thickson",     ["thickson"]),
+    ("westney",      ["westney"]),
+    ("harwood",      ["harwood"]),
+    ("salem",        ["salem"]),
     ("brock (whitby)",["brock street", "brock st", "highway 12"]),
+    ("thickson",     ["thickson"]),
     ("garden",       ["garden street", "garden st"]),
     ("anderson",     ["anderson"]),
 ]
@@ -89,10 +89,10 @@ OTHER_ROADS = {
     "qew": r"\bqew\b", "407": r"\b407\b", "410": r"\b410\b",
     "dvp": r"\bdvp\b|don valley parkway", "404": r"\b404\b",
 }
-CLEAR = r"moving (just |pretty )?(fine|well)|no delays|not seeing any delays|looks good|no problems"
+CLEAR = r"moving (just |pretty )?(fine|well)|no delays|not seeing any delays|looks good|no problems|good drive|good time"
 
 def find_locations(s):
-    """Interchanges mentioned in a sentence, in order of appearance."""
+    """Interchanges mentioned in a sentence, in order: [(index, text_position)]."""
     hits = []
     for i, (_, aliases) in enumerate(HWY_401):
         for a in aliases:
@@ -102,9 +102,20 @@ def find_locations(s):
     out, last_end = [], -1
     for st, en, i in hits:
         if st >= last_end:          # drop overlapping shorter matches
-            out.append(i)
+            out.append((i, st))
             last_end = en
     return out
+
+def adjust(s, i, pos, direction):
+    """Apply words just before a place name: 'east of X', 'beyond X'..."""
+    prefix = s[max(0, pos - 14):pos]
+    if re.search(r"east of\s*$", prefix):
+        return i, min(i + 1, LAST)
+    if re.search(r"west of\s*$", prefix):
+        return max(i - 1, 0), i
+    if re.search(r"(beyond|past)\s*$", prefix):
+        return (max(i - 1, 0), i) if direction == "westbound" else (i, min(i + 1, LAST))
+    return i, i
 
 def extract(transcript):
     """
@@ -148,21 +159,14 @@ def extract(transcript):
         if kind is None or not locs:
             continue
 
-        # --- work out the affected stretch ---
-        if len(locs) >= 2:
-            a, b = min(locs), max(locs)
-        else:
-            a = b = locs[0]
-            if re.search(r"east of", s):
-                b = min(a + 1, LAST)
-            elif re.search(r"west of", s):
-                a = max(a - 1, 0)
-            elif re.search(r"beyond|past", s):
-                if direction == "westbound":
-                    a = max(a - 1, 0)
-                else:
-                    b = min(a + 1, LAST)
-        incidents.append(Incident(direction, a, b, kind, lane, sent.strip()))
+        # --- work out the affected stretch(es) ---
+        spans = [adjust(s, i, pos, direction) for i, pos in locs]
+        if len(spans) >= 2 and not re.search(r"transfers?|ramps?", s):
+            # "Kennedy to Markham Road": one continuous stretch
+            spans = [(min(x[0] for x in spans), max(x[1] for x in spans))]
+        # (ramps/transfers listed together are separate points: keep as is)
+        for a, b in spans:
+            incidents.append(Incident(direction, a, b, kind, lane, sent.strip()))
     return incidents, clear
 
 def check(route_key, incidents, margin=1):
@@ -185,6 +189,7 @@ def _span(i):
 
 def report(route_key, transcript):
     incidents, clear = extract(transcript)
+    note = bool(re.search(r"overnight|tonight|this evening", transcript.lower()))
     on, near = check(route_key, incidents)
     r = ROUTES[route_key]
     print(f"== {route_key}: 401 {r['direction']} {r['enter']} -> {r['exit']} ==")
@@ -197,6 +202,8 @@ def report(route_key, transcript):
             print(f"Report says 401 {r['direction']} is moving fine. Nothing for your route.")
         else:
             print(f"Nothing mentioned for 401 {r['direction']}.")
+    if note:
+        print("Note: the report mentions tonight/overnight work, which may not apply at other times of day.")
 
 LLM_PROMPT = """From this Toronto traffic report transcript, return JSON only: a list of
 incidents on Highway 401 with fields: direction (eastbound/westbound), lane_type
