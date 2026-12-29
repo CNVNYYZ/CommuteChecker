@@ -1,96 +1,146 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0b6b46">
-<title>GTA traffic: my commute</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#00573f">
+<title>My commute</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css">
 <style>
-:root{--bg:#eceff1;--card:#fff;--fg:#16181a;--mu:#5d646b;--bd:#d5dade;--g:#0b6b46;--am:#e8a317;--rd:#d9423f;--ok:#4c9a2a}
-@media(prefers-color-scheme:dark){:root{--bg:#121416;--card:#1b1e21;--fg:#eceef0;--mu:#9aa2a9;--bd:#32373c;--g:#3fae82}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:860px;margin:0 auto;padding:16px 16px 40px}
-header{background:var(--g);color:#fff;padding:14px 16px;border-radius:8px 8px 0 0}
-h1{font-size:20px;font-weight:600;margin:0}#status{font-size:14px;opacity:.9}
-.card{background:var(--card);border:1px solid var(--bd);border-top:0;padding:14px 16px}
-.card:last-child{border-radius:0 0 8px 8px}
-#warn{background:#fff3cd;color:#5c4400;padding:10px 16px;font-size:14px;border:1px solid #e6cf7a;border-top:0}
-.route{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--bd)}.route:first-child{border-top:0}
-.dot{flex:none;width:14px;height:14px;border-radius:50%;margin-top:5px}
-.route b{font-weight:600}.route small{display:block;color:var(--mu);font-size:14px}
-.q{margin:6px 0 0;padding-left:10px;border-left:3px solid var(--bd);color:var(--mu);font-size:14px}
-#map{height:min(72vh,560px);border-top:1px solid var(--bd);background:var(--bd)}
-.mapwrap{padding:0;border-top:0}
-.hl{font:700 12px system-ui;color:#fff;background:#44505b;border-radius:3px;padding:0 5px;white-space:nowrap}
-.sl{font:11px system-ui;color:#111;background:rgba(255,255,255,.85);border-radius:3px;padding:0 3px;white-space:nowrap;display:none}
+:root{--bg:#eef0f2;--card:#fff;--fg:#14181b;--mu:#566068;--bd:#d6dbe0;--sign:#00573f;--am:#f2a51a;--rd:#c8312f;--route:#3d6f99}
+@media(prefers-color-scheme:dark){:root{--bg:#111416;--card:#1b2023;--fg:#edf0f2;--mu:#9ca6ae;--bd:#30373d;--route:#6f9fc7}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 Overpass,system-ui,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+main{max-width:820px;margin:0 auto}
+/* Verdict styled like an Ontario highway sign */
+#sign{margin:0;padding:calc(12px + env(safe-area-inset-top)) 12px 12px;background:var(--bg)}
+#panel{background:var(--sign);color:#fff;border-radius:12px;padding:6px}
+#panel>div{border:2px solid #fff;border-radius:8px;padding:14px 16px}
+#panel.am{background:var(--am);color:#14181b}#panel.am>div{border-color:#14181b}
+#panel.rd{background:var(--rd)}
+#panel.na{background:#515b63}
+h1{font-size:clamp(28px,8vw,44px);line-height:1.08;font-weight:800;margin:0;text-wrap:balance}
+#detail{margin:6px 0 0;font-size:17px;font-weight:600}
+#status{margin:8px 0 0;font-size:14px}
+.toggle{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 12px 12px;padding:4px;background:var(--card);border:1px solid var(--bd);border-radius:10px}
+button{font:inherit;cursor:pointer;color:inherit}
+button:focus-visible,summary:focus-visible{outline:3px solid #2f80ed;outline-offset:2px}
+.toggle button{border:0;background:none;border-radius:7px;padding:10px;font-weight:600}
+.toggle button[aria-pressed=true]{background:var(--fg);color:var(--card)}
+#map{height:52vh;min-height:300px;background:var(--bd);isolation:isolate}
+.bar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:8px 12px;font-size:13px;color:var(--mu);align-items:center}
+.bar i{display:inline-block;width:14px;height:6px;border-radius:3px;margin:0 5px 0 0;vertical-align:middle}
+.bar span{margin-right:12px}
+.bar button{background:var(--card);border:1px solid var(--bd);border-radius:7px;padding:4px 10px;font-size:13px}
+section{padding:0 12px 16px}
+h2{font-size:17px;margin:8px 0}
+.inc{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--bd);border-left:6px solid var(--am);border-radius:8px;padding:10px 12px;margin-bottom:8px}
+.inc.rd{border-left-color:var(--rd)}.inc.na{border-left-color:var(--mu)}
+.inc b{display:block;font-weight:800}
+.inc small{display:block;color:var(--mu);font-size:14px;margin-top:2px}
+.none{color:var(--mu);margin:0}
+details summary{cursor:pointer;font-weight:600;padding:8px 0}
+.foot{color:var(--mu);font-size:13px}
+.hl{font:800 12px Overpass,system-ui,sans-serif;color:#fff;background:#56616a;border-radius:3px;padding:0 5px;white-space:nowrap}
+.sl{font:600 11px Overpass,system-ui,sans-serif;color:#111;background:rgba(255,255,255,.88);border-radius:3px;padding:0 3px;white-space:nowrap;display:none}
 .z12 .sl{display:inline}
-.key{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mu);padding:10px 16px;align-items:center}
-.key i{display:inline-block;width:14px;height:6px;border-radius:3px;margin-right:6px;vertical-align:middle}
-.note{color:var(--mu);font-size:13px;margin:0}
-details summary{cursor:pointer;font-weight:600}
-button{font:inherit;font-size:14px;padding:4px 10px;border:1px solid var(--bd);border-radius:6px;background:var(--card);color:var(--fg)}
 </style></head><body><main>
-<header><h1>GTA traffic: my commute</h1><div id="status">Loading…</div></header>
-<div id="warn" hidden></div>
-<div class="card" id="sum"></div>
-<div class="card mapwrap"><div id="map"></div>
-<div class="key"><span><i style="background:#2f6fba"></i>Cross streets</span><span><i style="background:var(--am)"></i>Slow or construction</span><span><i style="background:var(--rd)"></i>Closed or crash (rings: transfer ramps)</span><span><i style="background:var(--ok)"></i>Moving fine</span><button id="r1">My route</button><button id="r2">Whole area</button></div></div>
-<div class="card" id="else"></div>
-<div class="card"><p class="note" id="foot"></p></div>
+<header id="sign"><div id="panel" class="na"><div aria-live="polite">
+<h1 id="verdict">Loading…</h1><p id="detail"></p><p id="status"></p></div></div></header>
+<div class="toggle" role="group" aria-label="Direction">
+<button id="to_work" aria-pressed="false">To work</button>
+<button id="going_home" aria-pressed="false">Going home</button></div>
+<div id="map"></div>
+<div class="bar"><div><span><i style="background:var(--route)"></i>Your route</span><span><i style="background:var(--am)"></i>Delay</span><span><i style="background:var(--rd)"></i>Closure or crash</span></div>
+<div><button id="r1">My route</button> <button id="r2">Whole area</button></div></div>
+<section><h2>On your route</h2><div id="mine"></div></section>
+<section><details><summary id="elseh">Elsewhere in the report</summary><div id="else"></div></details>
+<p class="foot" id="foot"></p></section>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@maplibre/maplibre-gl-leaflet@0.1.4/leaflet-maplibre-gl.js"></script>
 <script>
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const col=k=>/closure|collision|stalled/.test(k)?'rd':'am',CV={rd:'#d9423f',am:'#e8a317',ok:'#4c9a2a'};
-let D=null,G=null,map,tiles,base,live,streets,fitted=false;
+const bad=i=>/closure|collision|stalled/.test(i.kind),CV={rd:'#c8312f',am:'#f2a51a'};
+const NAME={closure:'Closure',collision:'Collision',stalled:'Stalled vehicle',construction:'Construction','lane drop':'Lanes reduced',slow:'Delay'};
+const where=i=>i.frm===i.to?'near '+i.frm:i.frm+' to '+i.to;
+const lane=i=>i.lane&&i.lane!=='unknown'?', '+i.lane:'';
+const clock=d=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',hour:'numeric',minute:'2-digit'}).format(d);
+// Morning shows the drive in, noon onward the drive home (Toronto time)
+let dir=+new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',hour:'2-digit',hourCycle:'h23'}).format(new Date())<12?'to_work':'going_home';
+let D=null,G=null,map,tiles,base,live,streets,fitted=false,shapes=new Map(),failed=false;
 const dark=matchMedia('(prefers-color-scheme: dark)');
-const where=i=>i.frm===i.to?i.frm:i.frm+' to '+i.to;
-const line=i=>`<p class="q"><b>${esc(i.hl)} ${esc(i.d)}</b>, ${esc(i.kind)}, ${esc(where(i))}${i.lane&&i.lane!=='unknown'?' ('+esc(i.lane)+')':''}: ${esc(i.quote)}</p>`;
-function tileLayer(){if(tiles)map.removeLayer(tiles);
- tiles=L.tileLayer('https://{s}.basemaps.cartocdn.com/'+(dark.matches?'dark_all':'light_all')+'/{z}/{x}/{y}{r}.png',{maxZoom:17,subdomains:'abcd',attribution:'© OpenStreetMap contributors © CARTO'}).addTo(map);tiles.bringToBack()}
-function fitRoute(){const r=D&&D.routes.to_work;if(r&&r.path.length)map.fitBounds(r.path,{padding:[20,20]})}
-function initMap(){map=L.map('map',{preferCanvas:true,zoomSnap:.5}).setView([43.85,-79.35],9);tileLayer();dark.onchange=tileLayer;
+
+const route=()=>D.routes[dir];
+// Route incidents, worst first, without repeats of the same sentence
+function mine(){const seen=new Set();return (route().items||[]).map(j=>D.incidents[j]).filter(i=>{const k=i.quote+i.frm;if(seen.has(k))return false;seen.add(k);return true}).sort((a,b)=>bad(b)-bad(a))}
+const unplaced=()=>(D.unplaced||[]).filter(u=>u.h===route().hwy&&u.d===route().dir);
+
+function verdict(){
+ if(!D){$('verdict').textContent=failed?'No report yet':'Loading…';return}
+ const r=route(),age=Math.max(0,Math.round((Date.now()-Date.parse(D.checked_at))/60000));
+ const road=r.hwy+' '+r.dir.replace('bound','').replace(/^./,c=>c.toUpperCase());
+ let cls='',head,det='';
+ const on=r.problem?[]:mine(),u=r.problem?[]:unplaced();
+ if(r.problem){cls='na';head='Can’t check '+road;det=r.problem}
+ else if(on.length){const i=on[0];cls=bad(i)?'rd':'am';head=NAME[i.kind]+' '+where(i);det=road+(on.length>1?', plus '+(on.length-1)+' more':'')}
+ else if(u.length){cls='am';head=road+': check report';det='A problem was mentioned without a location'}
+ else{head=road+(r.clear?': clear':': nothing reported');det=r.clear?'The report says it’s moving fine':'No mention of your stretch'}
+ if(age>25){cls='na';det='Out of date, so don’t rely on this. '+head;head='Old report'}
+ $('panel').className=cls;$('verdict').textContent=head;$('detail').textContent=det;
+ $('status').textContent='Last updated '+clock(new Date(D.checked_at))+' ('+(age<1?'just now':age+' min ago')+')'+(failed?'. Refresh failed, retrying.':'')}
+
+const card=(i,n)=>`<button class="inc ${bad(i)?'rd':''}" data-n="${n}"><b>${esc(NAME[i.kind]||i.kind)} ${esc(where(i))}</b><small>${esc(i.hl)} ${esc(i.d)}${esc(lane(i))}</small><small>“${esc(i.quote)}”</small></button>`;
+const loose=u=>`<div class="inc na"><b>${esc(u.hl)} ${esc(u.d)}, location not given</b><small>“${esc(u.quote)}”</small></div>`;
+function lists(){
+ const r=route(),on=r.problem?[]:mine(),u=r.problem?[]:unplaced();
+ $('mine').innerHTML=on.map(i=>card(i,D.incidents.indexOf(i))).join('')+u.map(loose).join('')||`<p class="none">${r.problem?esc(r.problem):'Nothing to show for this drive.'}</p>`;
+ const ids=new Set(r.items||[]),off=D.incidents.map((i,n)=>[i,n]).filter(([i,n])=>!ids.has(n)),other=(D.unplaced||[]).filter(x=>!u.includes(x));
+ $('elseh').textContent='Elsewhere in the report ('+(off.length+other.length)+')';
+ $('else').innerHTML=off.map(([i,n])=>card(i,n)).join('')+other.map(loose).join('')||'<p class="none">Nothing else.</p>'}
+
+function tileLayer(){
+ if(tiles){map.removeLayer(tiles);tiles=null}
+ // If the background can't load, the highways below still draw
+ try{tiles=L.maplibreGL({style:'https://tiles.openfreemap.org/styles/'+(dark.matches?'dark':'positron'),attribution:'OpenFreeMap © OpenMapTiles, data from OpenStreetMap'}).addTo(map)}catch(e){console.warn(e)}}
+function fitRoute(){const r=D&&route();if(r&&r.path.length)map.fitBounds(r.path,{padding:[24,24]})}
+function initMap(){
+ map=L.map('map',{zoomSnap:.25,maxZoom:17}).setView([43.85,-79.35],9);tileLayer();dark.onchange=tileLayer;
  base=L.layerGroup().addTo(map);live=L.layerGroup().addTo(map);streets=L.layerGroup();
- const z=()=>{const n=map.getZoom();$('map').classList.toggle('z12',n>=12);if(n>=11)map.addLayer(streets);else map.removeLayer(streets)};map.on('zoomend',z);
- for(const m of G.motorways)L.polyline(m.p,{color:m.c==='401'?'#0b6b46':m.c==='other'?'#98a2ab':'#5f6b76',weight:m.c==='401'?4:3,opacity:.85,interactive:false}).addTo(base);
+ for(const m of G.motorways)L.polyline(m.p,{color:'#8d979f',weight:m.c==='401'?3:2,opacity:.75,interactive:false}).addTo(base);
  for(const l of G.labels)L.marker(l.at,{icon:L.divIcon({className:'',html:'<span class="hl">'+esc(l.t)+'</span>'}),interactive:false}).addTo(base);
- for(const s of (G.streets||[]))L.polyline(s.p,{color:'#2f6fba',weight:3,opacity:.85}).bindTooltip(s.n,{sticky:true}).addTo(streets);
+ for(const s of (G.streets||[]))L.polyline(s.p,{color:'#8d979f',weight:2,opacity:.8}).bindTooltip(esc(s.n),{sticky:true}).addTo(streets);
  for(const h of Object.values(G.hwys))for(const s of h.stops)L.marker(s.p,{icon:L.divIcon({className:'',html:'<span class="sl">'+esc(s.n)+'</span>',iconAnchor:[-4,-4]}),interactive:false}).addTo(base);
- $('r1').onclick=fitRoute;$('r2').onclick=()=>map.setView([43.85,-79.35],9);z()}
+ const z=()=>{const n=map.getZoom();$('map').classList.toggle('z12',n>=12);n>=11?map.addLayer(streets):map.removeLayer(streets)};map.on('zoomend',z);z();
+ $('r1').onclick=fitRoute;$('r2').onclick=()=>map.setView([43.85,-79.35],9)}
 function draw(){
- live.clearLayers();
- for(const r of Object.values(D.routes))if(r.path.length)L.polyline(r.path,{color:'#2f80ed',weight:24,opacity:.18,interactive:false}).addTo(live);
- for(const r of Object.values(D.routes))if(r.clear&&r.clearpath.length)L.polyline(r.clearpath,{color:CV.ok,weight:6,opacity:.9,interactive:false}).addTo(live);
- for(const i of D.incidents){const c=CV[col(i.kind)],tip=`<b>${esc(i.hl)} ${esc(i.d)}: ${esc(i.kind)}</b><br>${esc(where(i))}${i.lane!=='unknown'?' ('+esc(i.lane)+')':''}<br>${esc(i.quote)}`;
-  let o;if(i.ramp)o=L.circleMarker(i.at,{radius:8,color:c,weight:4,fillOpacity:.15});
-  else if(i.path&&i.path.length>1)o=L.polyline(i.path,{color:c,weight:7,opacity:.95,lineCap:'round'});
-  else if(i.at)o=L.circleMarker(i.at,{radius:7,color:c,fillColor:c,fillOpacity:.9,weight:2});
-  if(o)o.bindPopup(tip).addTo(live)}
+ live.clearLayers();shapes.clear();
+ const r=route(),ids=new Set(r.items||[]);
+ if(r.path.length)L.polyline(r.path,{color:dark.matches?'#6f9fc7':'#3d6f99',weight:7,opacity:.9,interactive:false}).addTo(live);
+ // Route problems are drawn last so they sit on top
+ D.incidents.map((i,n)=>[i,n]).sort((a,b)=>ids.has(a[1])-ids.has(b[1])).forEach(([i,n])=>{
+  const c=CV[bad(i)?'rd':'am'],mineHere=ids.has(n),op=mineHere?1:.55,w=mineHere?8:5;
+  let o;if(i.ramp)o=L.circleMarker(i.at,{radius:8,color:c,weight:4,opacity:op,fillOpacity:.15});
+  else if(i.path&&i.path.length>1)o=L.polyline(i.path,{color:c,weight:w,opacity:op});
+  else if(i.at)o=L.circleMarker(i.at,{radius:w,color:'#fff',weight:2,fillColor:c,fillOpacity:op});
+  if(o){o.bindPopup(`<b>${esc(i.hl)} ${esc(i.d)}: ${esc(NAME[i.kind]||i.kind)}</b><br>${esc(where(i)+lane(i))}<br>${esc(i.quote)}`).addTo(live);shapes.set(n,o)}});
  if(!fitted){fitRoute();fitted=true}}
-function sum(){let h='';
- for(const r of Object.values(D.routes)){
-  if(r.problem){h+=`<div class="route"><span class="dot" style="background:var(--mu)"></span><div><b>${esc(r.label)}</b><small>Cannot check: ${esc(r.problem)}</small></div></div>`;continue}
-  const on=r.items.map(j=>D.incidents[j]),c=on.length?(on.some(i=>col(i.kind)==='rd')?'var(--rd)':'var(--am)'):'var(--ok)';
-  const t=on.length?on.length+' item'+(on.length>1?'s':'')+' on your route':r.clear?'Report says moving fine':'Nothing reported';
-  h+=`<div class="route"><span class="dot" style="background:${c}"></span><div><b>${esc(r.label)} (${esc(r.hwy)} ${esc(r.dir)})</b><small>${t}</small>`;
-  const seen=new Set();for(const i of on){if(seen.has(i.quote+i.frm))continue;seen.add(i.quote+i.frm);h+=line(i)}
-  h+='</div></div>'}
- $('sum').innerHTML=h;
- const off=D.incidents.filter(i=>!(i.on&&i.on.length)),by={};for(const i of off)(by[i.hl+' '+i.d]=by[i.hl+' '+i.d]||[]).push(i);
- let e=`<details open><summary>Elsewhere in the report (${off.length})</summary>`;
- for(const k of Object.keys(by)){e+=`<p class="note" style="margin-top:8px"><b>${esc(k)}</b></p>`;for(const i of by[k])e+=`<p class="q">${esc(i.kind)}, ${esc(where(i))}${i.lane!=='unknown'?' ('+esc(i.lane)+')':''}: ${esc(i.quote)}</p>`}
- if(!off.length)e+='<p class="note">Nothing else placed on the map.</p>';
- if(D.unplaced&&D.unplaced.length){e+='<p class="note" style="margin-top:10px"><b>Mentioned, but with no place to show on the map</b></p>';for(const u of D.unplaced)e+=`<p class="q">${esc(u.hl)} ${esc(u.d)}: ${esc(u.quote)}</p>`}
- $('else').innerHTML=e+'</details>'}
-function stat(){
- if(!D)return;const a=Math.max(0,Math.round((Date.now()-Date.parse(D.checked_at))/60000));
- $('status').textContent='Checked '+(a<1?'just now':a+' min ago')+(D.report_clock?' · report time '+D.report_clock:'');
- const w=$('warn');if(a>25){w.hidden=false;w.textContent='This data is '+a+' minutes old. The scheduler may be running late, so don’t rely on it.'}else w.hidden=true}
+
+function render(){
+ for(const k of ['to_work','going_home'])$(k).setAttribute('aria-pressed',k===dir);
+ verdict();if(!D)return;lists();if(map)draw();
+ $('foot').textContent=(D.overnight?'The report mentions tonight or overnight work, which may not apply later. ':'')+'From the latest 680 News traffic report'+(D.report_clock?' (report time '+D.report_clock+')':'')+'. This page checks for new data every 2 minutes.'}
+for(const k of ['to_work','going_home'])$(k).onclick=()=>{dir=k;fitted=false;render()};
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-n]');if(!b||!map)return;const o=shapes.get(+b.dataset.n);if(!o)return;
+ $('map').scrollIntoView({block:'center'});o.getBounds?map.fitBounds(o.getBounds(),{maxZoom:13,animate:false}):map.setView(o.getLatLng(),13,{animate:false});o.openPopup()});
+
 async function get(u){const r=await fetch(u+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw 0;return r.json()}
 async function load(){
- try{if(!G){try{G=await get('geo.json')}catch(e){$('map').innerHTML='<p style="padding:16px">Map data not built yet. In GitHub, run the “Build map data” workflow once.</p>'}}
-  D=await get('data.json');sum();stat();
-  if(G){if(!map)initMap();draw()}
-  $('foot').textContent=(D.overnight?'The report mentions tonight or overnight work, which may not apply later. ':'')+'Built from the latest 680 News traffic report. Eastbound items sit on the south side of a highway and westbound on the north; northbound on the east and southbound on the west. Refreshes every 2 minutes; the report updates about every 10.'}
- catch(e){if(!D)$('status').textContent='Waiting for the first report. Run the workflow once.'}}
-load();setInterval(load,120000);setInterval(stat,30000);
+ if(!G){try{G=await get('geo.json');initMap()}catch(e){console.warn(e);$('map').innerHTML='<p style="padding:16px">The map didn’t load. If this is a new setup, run “Build map data” in GitHub once.</p>'}}
+ try{D=await get('data.json');failed=false}catch(e){failed=true}
+ render()}
+load();setInterval(load,120000);setInterval(verdict,30000);
 </script></body></html>
