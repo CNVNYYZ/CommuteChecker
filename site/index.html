@@ -54,7 +54,7 @@ details summary{cursor:pointer;font-weight:600;padding:8px 0}
 <button id="going_home" aria-pressed="false">Going home</button></div>
 <div id="map"></div>
 <div class="bar"><div><span><i style="background:var(--route)"></i>Your route</span><span><i style="background:var(--am)"></i>Delay</span><span><i style="background:var(--rd)"></i>Closure or crash</span></div>
-<div><button id="r1">My route</button> <button id="r2">Whole area</button></div></div>
+<div><button id="r1">My route</button> <button id="r2">All problems</button></div></div>
 <section><h2>On your route</h2><div id="mine"></div></section>
 <section><details><summary id="elseh">Elsewhere in the report</summary><div id="else"></div></details>
 <p class="foot" id="foot"></p></section>
@@ -77,7 +77,9 @@ const dark=matchMedia('(prefers-color-scheme: dark)');
 const route=()=>D.routes[dir];
 // Route incidents, worst first, without repeats of the same sentence
 function mine(){const seen=new Set();return (route().items||[]).map(j=>D.incidents[j]).filter(i=>{const k=i.quote+i.frm;if(seen.has(k))return false;seen.add(k);return true}).sort((a,b)=>bad(b)-bad(a))}
-const unplaced=()=>(D.unplaced||[]).filter(u=>u.h===route().hwy&&u.d===route().dir);
+// A city-only mention counts for your drive only if its pin falls along your stretch
+const onStretch=p=>{const x=route().path.map(q=>q[1]);return p[1]>=Math.min(...x)-.01&&p[1]<=Math.max(...x)+.01};
+const unplaced=()=>(D.unplaced||[]).filter(u=>u.h===route().hwy&&u.d===route().dir&&(!u.at||onStretch(u.at)));
 
 function verdict(){
  if(!D){$('verdict').textContent=failed?'No report yet':'Loading…';return}
@@ -94,7 +96,7 @@ function verdict(){
  $('status').textContent='Last updated '+clock(new Date(D.checked_at))+' ('+(age<1?'just now':age+' min ago')+')'+(failed?'. Refresh failed, retrying.':'')}
 
 const card=(i,n)=>`<button class="inc ${bad(i)?'rd':''}" data-n="${n}"><b>${esc(NAME[i.kind]||i.kind)} ${esc(where(i))}</b><small>${esc(i.hl)} ${esc(i.d)}${esc(lane(i))}</small><small>“${esc(i.quote)}”</small></button>`;
-const loose=u=>`<div class="inc na"><b>${esc(u.hl)} ${esc(u.d)}, location not given</b><small>“${esc(u.quote)}”</small></div>`;
+const loose=u=>`<div class="inc na"><b>${esc(u.hl)} ${esc(u.d)}, ${u.area?'in '+esc(u.area):'location not given'}</b><small>“${esc(u.quote)}”</small></div>`;
 function lists(){
  const r=route(),on=r.problem?[]:mine(),u=r.problem?[]:unplaced();
  $('mine').innerHTML=on.map(i=>card(i,D.incidents.indexOf(i))).join('')+u.map(loose).join('')||`<p class="none">${r.problem?esc(r.problem):'Nothing to show for this drive.'}</p>`;
@@ -107,6 +109,11 @@ function tileLayer(){
  // If the background can't load, the highways below still draw
  try{tiles=L.maplibreGL({style:'https://tiles.openfreemap.org/styles/'+(dark.matches?'dark':'positron'),attribution:'OpenFreeMap © OpenMapTiles, data from OpenStreetMap'}).addTo(map)}catch(e){console.warn(e)}}
 function fitRoute(){const r=D&&route();if(r&&r.path.length)map.fitBounds(r.path,{padding:[24,24]})}
+// Opening view: your route plus every problem on the map
+function fitAll(){const b=L.latLngBounds([]);for(const p of route().path||[])b.extend(p);
+ for(const i of D.incidents){if(i.at)b.extend(i.at);for(const p of i.path||[])b.extend(p)}
+ for(const u of D.unplaced||[])if(u.at)b.extend(u.at);
+ if(b.isValid())map.fitBounds(b,{padding:[24,24]})}
 function initMap(){
  map=L.map('map',{zoomSnap:.25,maxZoom:17}).setView([43.85,-79.35],9);tileLayer();dark.onchange=tileLayer;
  base=L.layerGroup().addTo(map);live=L.layerGroup().addTo(map);streets=L.layerGroup();
@@ -115,19 +122,21 @@ function initMap(){
  for(const s of (G.streets||[]))L.polyline(s.p,{color:'#8d979f',weight:2,opacity:.8}).bindTooltip(esc(s.n),{sticky:true}).addTo(streets);
  for(const h of Object.values(G.hwys))for(const s of h.stops)L.marker(s.p,{icon:L.divIcon({className:'',html:'<span class="sl">'+esc(s.n)+'</span>',iconAnchor:[-4,-4]}),interactive:false}).addTo(base);
  const z=()=>{const n=map.getZoom();$('map').classList.toggle('z12',n>=12);n>=11?map.addLayer(streets):map.removeLayer(streets)};map.on('zoomend',z);z();
- $('r1').onclick=fitRoute;$('r2').onclick=()=>map.setView([43.85,-79.35],9)}
+ $('r1').onclick=fitRoute;$('r2').onclick=()=>D&&fitAll()}
 function draw(){
  live.clearLayers();shapes.clear();
  const r=route(),ids=new Set(r.items||[]);
  if(r.path.length)L.polyline(r.path,{color:dark.matches?'#6f9fc7':'#3d6f99',weight:7,opacity:.9,interactive:false}).addTo(live);
  // Route problems are drawn last so they sit on top
  D.incidents.map((i,n)=>[i,n]).sort((a,b)=>ids.has(a[1])-ids.has(b[1])).forEach(([i,n])=>{
-  const c=CV[bad(i)?'rd':'am'],mineHere=ids.has(n),op=mineHere?1:.55,w=mineHere?8:5;
+  const c=CV[bad(i)?'rd':'am'],mineHere=ids.has(n),op=1,w=mineHere?8:6;
   let o;if(i.ramp)o=L.circleMarker(i.at,{radius:8,color:c,weight:4,opacity:op,fillOpacity:.15});
   else if(i.path&&i.path.length>1)o=L.polyline(i.path,{color:c,weight:w,opacity:op});
   else if(i.at)o=L.circleMarker(i.at,{radius:w,color:'#fff',weight:2,fillColor:c,fillOpacity:op});
   if(o){o.bindPopup(`<b>${esc(i.hl)} ${esc(i.d)}: ${esc(NAME[i.kind]||i.kind)}</b><br>${esc(where(i)+lane(i))}<br>${esc(i.quote)}`).addTo(live);shapes.set(n,o)}});
- if(!fitted){fitRoute();fitted=true}}
+ // Problems where only the city was named get a dashed ring
+ for(const u of D.unplaced||[])if(u.at)L.circleMarker(u.at,{radius:13,color:CV[bad(u)?'rd':'am'],weight:4,dashArray:'4 6',fillOpacity:.25}).bindPopup(`<b>${esc(u.hl)} ${esc(u.d)}: ${esc(NAME[u.kind]||u.kind)}</b><br>Somewhere in ${esc(u.area)}<br>${esc(u.quote)}`).addTo(live);
+ if(!fitted){fitAll();fitted=true}}
 
 function render(){
  for(const k of ['to_work','going_home'])$(k).setAttribute('aria-pressed',k===dir);
