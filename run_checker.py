@@ -1,13 +1,8 @@
 """
 Run the full pipeline: download audio -> transcribe -> check route.
-
-Put this in the same folder as route_checker.py.
-Setup:   pip install faster-whisper
-Usage:   python run_checker.py                # picks route by time of day
-         python run_checker.py to_work
-         python run_checker.py going_home
 """
 import datetime as dt
+from email.utils import parsedate_to_datetime
 import hashlib
 import json
 import pathlib
@@ -46,36 +41,47 @@ def load_state():
 
 
 def download():
-    """Download the mp3. Returns (bytes, sha256)."""
+    """Download the mp3. Returns (bytes, sha256, last_modified_iso)."""
     req = urllib.request.Request(AUDIO_URL, headers={"User-Agent": "commute-checker/0.1"})
     with urllib.request.urlopen(req, timeout=30) as r:
         data = r.read()
-    return data, hashlib.sha256(data).hexdigest()
+        lm_raw = r.headers.get("Last-Modified")
+    lm_iso = ""
+    if lm_raw:
+        try:
+            lm_iso = parsedate_to_datetime(lm_raw).astimezone(TZ).isoformat(timespec="seconds")
+        except Exception:
+            lm_iso = ""
+    return data, hashlib.sha256(data).hexdigest(), lm_iso
 
 
 def transcribe(path):
-    from faster_whisper import WhisperModel  # imported here so the rest works without it
+    from faster_whisper import WhisperModel
     model = WhisperModel("small", device="cpu", compute_type="int8")
     segments, _ = model.transcribe(str(path), language="en", initial_prompt=WHISPER_HINT)
     return " ".join(seg.text.strip() for seg in segments).strip()
 
 
 def get_transcript():
-    """Return (transcript, fetched_at_iso, is_new)."""
+    """Return (transcript, first_seen_iso, last_modified_iso, is_new)."""
     WORKDIR.mkdir(exist_ok=True)
     state = load_state()
-    data, digest = download()
+    data, digest, lm_iso = download()
     now = dt.datetime.now(TZ).isoformat(timespec="seconds")
 
     first_seen = state.get("first_seen")
     if digest == state.get("sha256") and TRANSCRIPT.exists() and first_seen:
-        return TRANSCRIPT.read_text(), first_seen, False
+        return TRANSCRIPT.read_text(), first_seen, lm_iso or state.get("last_modified", first_seen), False
 
     AUDIO.write_bytes(data)
     text = transcribe(AUDIO)
     TRANSCRIPT.write_text(text)
-    STATE.write_text(json.dumps({"sha256": digest, "first_seen": now}))
-    return text, now, True
+    STATE.write_text(json.dumps({
+        "sha256": digest,
+        "first_seen": now,
+        "last_modified": lm_iso or now,
+    }))
+    return text, now, lm_iso or now, True
 
 
 def main():
@@ -86,12 +92,14 @@ def main():
     except Exception as exc:
         sys.exit(f"Failed to load site/geo.json: {exc}")
 
-    text, first_seen, is_new = get_transcript()
+    text, first_seen, audio_updated, is_new = get_transcript()
     now = dt.datetime.now(TZ)
     data = rc.analyze(text, net)
     m = re.search(r"news time,?\s*(\d{1,2})[.:]?(\d{2})", text.lower())
     data.update({
         "checked_at": now.isoformat(timespec="seconds"),
+        "audio_first_seen": first_seen,
+        "audio_updated_at": audio_updated,
         "report_clock": f"{m.group(1)}:{m.group(2)}" if m else "",
         "overnight": bool(re.search(r"overnight|tonight|this evening", text.lower())),
     })
