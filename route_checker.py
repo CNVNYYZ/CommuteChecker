@@ -27,6 +27,25 @@ KINDS = [
 ]
 CLEAR = r"moving (just |pretty )?(fine|well)|no delays|not seeing any delays|looks good|no problems|good drive|good time|eased off|cleared up|have cleared|has cleared|no longer"
 
+# Signed directions that differ from how the map lays these out: spoken -> map direction
+SIGNED = {"403": {"eastbound": "northbound", "westbound": "southbound"},
+          "410": {"northbound": "westbound", "southbound": "eastbound"}}
+
+# City or district named without a cross street: (lat, lon) of its middle
+AREAS = {"mississauga": (43.59, -79.65), "brampton": (43.69, -79.76), "oakville": (43.47, -79.69),
+         "etobicoke": (43.65, -79.55), "north york": (43.76, -79.41), "scarborough": (43.77, -79.26),
+         "vaughan": (43.80, -79.54), "richmond hill": (43.87, -79.43), "markham": (43.86, -79.34),
+         "newmarket": (44.05, -79.46), "pickering": (43.84, -79.09), "ajax": (43.85, -79.03),
+         "whitby": (43.88, -78.94), "oshawa": (43.90, -78.86), "barrie": (44.39, -79.69)}
+AREA = re.compile(r"\b(?:in|through|around|near|out in|into)\s+(%s)\b(?!\s+(?:road|rd|avenue|ave|street)\b)" % "|".join(AREAS))
+
+def area_pin(H, name):
+    """Point on the highway closest to the area, or None if the highway doesn't go near it."""
+    lat, lon = AREAS[name]
+    dist = lambda p: (p[0] - lat) ** 2 + ((p[1] - lon) * 0.72) ** 2
+    p = min(H["line"], key=dist)
+    return p if dist(p) < 0.07 ** 2 else None
+
 def load_net():
     return json.loads(GEO.read_text())
 
@@ -92,21 +111,32 @@ def analyze(text, net):
                 hwy, direction, lane = m, None, "unknown"
             d = re.search(r"\b(east|west|north|south)bound\b", s)
             if d: direction = d.group(1) + "bound"
+            if hwy in ("qew", "403"):                      # "Toronto bound" and the like
+                if re.search(r"toronto[- ]?bound", s): direction = "eastbound"
+                elif re.search(r"(hamilton|niagara)[- ]?bound", s): direction = "westbound"
             if "collector" in s and "express" not in s: lane = "collectors"
             elif "express" in s and "collector" not in s: lane = "express"
             elif "collector" in s and "express" in s: lane = "express/collectors"
-            if hwy not in H_all or direction is None: continue
+            if hwy not in H_all: continue
             H = H_all[hwy]
-            if direction not in dirs_for(H): continue
+            names = SIGNED.get(hwy) or {x: x for x in dirs_for(H)}
+            d_ok = direction if direction in names else ""    # "" = direction not said
+            gd = names.get(d_ok, "")
             if re.search(CLEAR, s):
-                clear.append({"h": hwy, "d": direction}); continue
+                clear.append({"h": hwy, "d": d_ok}); continue
             kind = next((k for k, pat in KINDS if re.search(pat, s)), None)
             if kind is None: continue
-            locs = find_locations(s, H)
-            base = {"h": hwy, "hl": H["label"], "d": direction, "kind": kind, "lane": lane, "quote": cl.strip().rstrip(",")}
+            area = AREA.search(s)
+            # "in Mississauga" means the city, not Mississauga Road
+            locs = find_locations(AREA.sub(lambda m: " " * len(m.group()), s), H)
+            base = {"h": hwy, "hl": H["label"], "d": d_ok, "kind": kind, "lane": lane, "quote": cl.strip().rstrip(",")}
             if not locs:
+                if area:
+                    base["area"] = area.group(1).title()
+                    p = area_pin(H, area.group(1))
+                    if p: base["at"] = p
                 unplaced.append(base); continue
-            sign = 1 if direction in ("eastbound", "northbound") else -1
+            sign = 1 if gd in ("eastbound", "northbound") else -1
             n = len(H["stops"])
             spans = [adjust(s, i, pos, sign, n) for i, pos in locs]
             ramp = bool(re.search(r"transfers?|ramps?", s))
@@ -115,10 +145,10 @@ def analyze(text, net):
             for a, b in spans:
                 inc = dict(base, ramp=ramp, a=a, b=b, frm=H["stops"][a]["n"], to=H["stops"][b]["n"])
                 if ramp or a == b:
-                    p = H["stops"][a]["p"]; dy, dx = (0, 0) if ramp else offset(H, direction)
+                    p = H["stops"][a]["p"]; dy, dx = (0, 0) if ramp or not gd else offset(H, gd)
                     inc["at"] = [round(p[0] + dy, 5), round(p[1] + dx, 5)]
                 else:
-                    inc["path"] = path(H, a, b, direction)
+                    inc["path"] = path(H, a, b, gd)
                 incidents.append(inc)
     routes = {}
     for k, r in ROUTES.items():
