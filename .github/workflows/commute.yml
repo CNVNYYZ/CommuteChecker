@@ -36,9 +36,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: cache
-          key: audio-state-${{ github.run_id }}
+          key: audio-state-v1-${{ github.run_number }}
           restore-keys: |
-            audio-state-
+            audio-state-v1-
       - name: Run checker
         timeout-minutes: 5
         run: python run_checker.py
