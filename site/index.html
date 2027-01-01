@@ -83,7 +83,9 @@ const unplaced=()=>(D.unplaced||[]).filter(u=>u.h===route().hwy&&u.d===route().d
 
 function verdict(){
  if(!D){$('verdict').textContent=failed?'No report yet':'Loading…';return}
- const r=route(),age=Math.max(0,Math.round((Date.now()-Date.parse(D.checked_at))/60000));
+ const r=route();
+ const audioTs=Date.parse(D.audio_updated_at||D.audio_first_seen||D.checked_at);
+ const age=Math.max(0,Math.round((Date.now()-audioTs)/60000));
  const road=r.hwy+' '+r.dir.replace('bound','').replace(/^./,c=>c.toUpperCase());
  let cls='',head,det='';
  const on=r.problem?[]:mine(),u=r.problem?[]:unplaced();
@@ -91,9 +93,9 @@ function verdict(){
  else if(on.length){const i=on[0];cls=bad(i)?'rd':'am';head=NAME[i.kind]+' '+where(i);det=road+(on.length>1?', plus '+(on.length-1)+' more':'')}
  else if(u.length){cls='am';head=road+': check report';det='A problem was mentioned without a location'}
  else{head=road+(r.clear?': clear':': nothing reported');det=r.clear?'The report says it’s moving fine':'No mention of your stretch'}
- if(age>25){cls='na';det='Out of date, so don’t rely on this. '+head;head='Old report'}
+ if(age>30){cls='na';det='Audio is '+age+' min old, so don’t rely on this. '+head;head='Old report'}
  $('panel').className=cls;$('verdict').textContent=head;$('detail').textContent=det;
- $('status').textContent='Last updated '+clock(new Date(D.checked_at))+' ('+(age<1?'just now':age+' min ago')+')'+(failed?'. Refresh failed, retrying.':'')}
+ $('status').textContent='Report from '+clock(new Date(audioTs))+' ('+(age<1?'just now':age+' min ago')+') · Checked '+clock(new Date(D.checked_at))+(failed?' · Refresh failed, retrying.':'')}
 
 const card=(i,n)=>`<button class="inc ${bad(i)?'rd':''}" data-n="${n}"><b>${esc(NAME[i.kind]||i.kind)} ${esc(where(i))}</b><small>${esc(i.hl)} ${esc(i.d)}${esc(lane(i))}</small><small>“${esc(i.quote)}”</small></button>`;
 const loose=u=>`<div class="inc na"><b>${esc(u.hl)} ${esc(u.d)}, ${u.area?'in '+esc(u.area):'location not given'}</b><small>“${esc(u.quote)}”</small></div>`;
