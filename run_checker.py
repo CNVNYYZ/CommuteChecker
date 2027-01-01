@@ -7,10 +7,8 @@ Usage:   python run_checker.py                # picks route by time of day
          python run_checker.py to_work
          python run_checker.py going_home
 """
-import contextlib
 import datetime as dt
 import hashlib
-import io
 import json
 import pathlib
 import re
@@ -29,7 +27,6 @@ RESULT = WORKDIR / "result.txt"
 SITE = pathlib.Path(__file__).parent / "site"
 TZ = ZoneInfo("America/Toronto")
 
-# Helps Whisper spell Toronto street names correctly.
 WHISPER_HINT = (
     "Traffic report for Toronto. Highway 401 eastbound and westbound, "
     "collectors and express lanes. Yonge, Bayview, Leslie, Don Valley "
@@ -42,7 +39,8 @@ WHISPER_HINT = (
 
 def load_state():
     try:
-        return json.loads(STATE.read_text())
+        data = json.loads(STATE.read_text())
+        return data if isinstance(data, dict) else {}
     except Exception:
         return {}
 
@@ -69,9 +67,9 @@ def get_transcript():
     data, digest = download()
     now = dt.datetime.now(TZ).isoformat(timespec="seconds")
 
-    if digest == state.get("sha256") and TRANSCRIPT.exists():
-        # Same audio as last time: don't re-transcribe.
-        return TRANSCRIPT.read_text(), state["first_seen"], False
+    first_seen = state.get("first_seen")
+    if digest == state.get("sha256") and TRANSCRIPT.exists() and first_seen:
+        return TRANSCRIPT.read_text(), first_seen, False
 
     AUDIO.write_bytes(data)
     text = transcribe(AUDIO)
@@ -83,15 +81,20 @@ def get_transcript():
 def main():
     try:
         net = rc.load_net()
-    except Exception:
+    except FileNotFoundError:
         sys.exit("site/geo.json is missing. Run the 'Build map data' workflow first.")
+    except Exception as exc:
+        sys.exit(f"Failed to load site/geo.json: {exc}")
+
     text, first_seen, is_new = get_transcript()
     now = dt.datetime.now(TZ)
     data = rc.analyze(text, net)
     m = re.search(r"news time,?\s*(\d{1,2})[.:]?(\d{2})", text.lower())
-    data.update({"checked_at": now.isoformat(timespec="seconds"),
-                 "report_clock": f"{m.group(1)}:{m.group(2)}" if m else "",
-                 "overnight": bool(re.search(r"overnight|tonight|this evening", text.lower()))})
+    data.update({
+        "checked_at": now.isoformat(timespec="seconds"),
+        "report_clock": f"{m.group(1)}:{m.group(2)}" if m else "",
+        "overnight": bool(re.search(r"overnight|tonight|this evening", text.lower())),
+    })
     SITE.mkdir(exist_ok=True)
     (SITE / "data.json").write_text(json.dumps(data))
     out = rc.summary(data) + "\nTranscript:\n" + text + "\n"
